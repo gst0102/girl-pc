@@ -1,0 +1,14 @@
+services:
+  girl-pc:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: jiyibi-calendar-admin:latest
+    container_name: jiyibi-calendar-admin
+    ports:
+      - "5173:80"
+    environment:
+      API_UPSTREAM: "http://host.docker.internal:8000"
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    restart: unless-stopped
