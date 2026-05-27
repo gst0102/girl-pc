@@ -240,46 +240,95 @@
           </section>
 
 
-          <section v-show="activeMenu === 'feedback'" class="page-stack">
-            <div class="panel">
+          <section v-show="activeMenu === 'feedback'" class="feedback-workspace">
+            <aside class="feedback-list-panel">
               <div class="panel-head">
                 <div>
                   <h3>用户反馈</h3>
-                  <p>查看用户提交的问题、截图、联系方式和处理备注。</p>
-                </div>
-                <div class="inline-tools">
-                  <t-input v-model="feedbackQuery.keyword" placeholder="内容 / 用户ID / 联系方式" clearable @enter="loadFeedback" />
-                  <t-select v-model="feedbackQuery.status" clearable placeholder="处理状态" class="short-select" @change="loadFeedback">
-                    <t-option value="pending" label="待处理" />
-                    <t-option value="processing" label="处理中" />
-                    <t-option value="resolved" label="已解决" />
-                    <t-option value="ignored" label="已忽略" />
-                  </t-select>
-                  <t-button theme="primary" @click="loadFeedback">搜索</t-button>
+                  <p>像聊天一样处理用户问题。</p>
                 </div>
               </div>
-              <t-table row-key="id" :data="feedbackList" :columns="feedbackColumns" :loading="loading.feedback" hover>
-                <template #status="{ row }">
-                  <t-tag :theme="feedbackStatusTheme(row.status)" variant="light">{{ feedbackStatusLabel(row.status) }}</t-tag>
-                </template>
-                <template #content="{ row }">
-                  <div class="feedback-content">{{ row.content }}</div>
-                </template>
-                <template #screenshots="{ row }">
-                  <div class="feedback-shots">
-                    <a v-for="url in row.screenshots || []" :key="url" :href="assetUrl(url)" target="_blank" rel="noreferrer">
-                      <img :src="assetUrl(url)" alt="反馈截图" />
-                    </a>
-                    <span v-if="!(row.screenshots || []).length" class="muted">无</span>
+              <div class="feedback-filters">
+                <t-input v-model="feedbackQuery.keyword" placeholder="搜索内容 / 用户ID / 联系方式" clearable @enter="loadFeedback" />
+                <t-select v-model="feedbackQuery.status" clearable placeholder="状态" @change="loadFeedback">
+                  <t-option value="pending" label="待处理" />
+                  <t-option value="processing" label="处理中" />
+                  <t-option value="resolved" label="已解决" />
+                  <t-option value="ignored" label="已忽略" />
+                </t-select>
+              </div>
+              <div class="feedback-thread-list" :class="{ loading: loading.feedback }">
+                <button
+                  v-for="item in feedbackList"
+                  :key="item.id"
+                  class="feedback-thread"
+                  :class="{ active: selectedFeedback?.id === item.id }"
+                  type="button"
+                  @click="selectFeedback(item)"
+                >
+                  <span class="thread-avatar">用</span>
+                  <span class="thread-main">
+                    <span class="thread-title">
+                      <strong>{{ item.contact || '小程序用户' }}</strong>
+                      <small>{{ feedbackTime(item.created_at) }}</small>
+                    </span>
+                    <span class="thread-preview">{{ feedbackPreview(item) }}</span>
+                  </span>
+                  <t-tag :theme="feedbackStatusTheme(item.status)" variant="light" size="small">{{ feedbackStatusLabel(item.status) }}</t-tag>
+                </button>
+                <div v-if="!feedbackList.length && !loading.feedback" class="empty-state">暂无反馈</div>
+              </div>
+              <t-pagination v-model="feedbackQuery.page" v-model:page-size="feedbackQuery.page_size" :total="feedbackTotal" size="small" @change="loadFeedback" />
+            </aside>
+
+            <div class="feedback-chat-panel">
+              <template v-if="selectedFeedback">
+                <div class="chat-head">
+                  <div>
+                    <h3>{{ selectedFeedback.contact || '小程序用户' }}</h3>
+                    <p>用户ID：{{ selectedFeedback.user_id }}</p>
                   </div>
-                </template>
-                <template #actions="{ row }">
                   <t-space>
-                    <t-button size="small" variant="outline" @click="openFeedbackDialog(row)">处理</t-button>
+                    <t-tag :theme="feedbackStatusTheme(selectedFeedback.status)" variant="light">{{ feedbackStatusLabel(selectedFeedback.status) }}</t-tag>
+                    <t-select v-model="selectedFeedback.status" class="short-select">
+                      <t-option value="pending" label="待处理" />
+                      <t-option value="processing" label="处理中" />
+                      <t-option value="resolved" label="已解决" />
+                      <t-option value="ignored" label="已忽略" />
+                    </t-select>
                   </t-space>
-                </template>
-              </t-table>
-              <t-pagination v-model="feedbackQuery.page" v-model:page-size="feedbackQuery.page_size" :total="feedbackTotal" @change="loadFeedback" />
+                </div>
+                <div class="chat-body">
+                  <div class="chat-day">{{ feedbackTime(selectedFeedback.created_at) }}</div>
+                  <div class="chat-message user">
+                    <div class="bubble">
+                      <p>{{ selectedFeedback.content }}</p>
+                      <div v-if="selectedFeedback.screenshots?.length" class="chat-images">
+                        <a v-for="url in selectedFeedback.screenshots" :key="url" :href="assetUrl(url)" target="_blank" rel="noreferrer">
+                          <img :src="assetUrl(url)" alt="反馈截图" />
+                        </a>
+                      </div>
+                    </div>
+                  </div>
+                  <div v-if="selectedFeedback.admin_reply" class="chat-message admin">
+                    <div class="bubble">
+                      <p>{{ selectedFeedback.admin_reply }}</p>
+                      <small v-if="selectedFeedback.replied_at">{{ feedbackTime(selectedFeedback.replied_at) }}</small>
+                    </div>
+                  </div>
+                </div>
+                <div class="chat-reply">
+                  <t-textarea v-model="replyDraft" placeholder="输入回复或沟通记录，保存后会作为管理员回复显示在会话中" :autosize="{ minRows: 3, maxRows: 6 }" />
+                  <div class="reply-actions">
+                    <t-button variant="outline" @click="markFeedbackResolved">标记已解决</t-button>
+                    <t-button theme="primary" @click="sendFeedbackReply">发送回复</t-button>
+                  </div>
+                </div>
+              </template>
+              <div v-else class="chat-empty">
+                <h3>选择一条反馈开始沟通</h3>
+                <p>左侧会显示用户最近提交的问题。</p>
+              </div>
             </div>
           </section>
 
@@ -507,28 +556,6 @@
       </t-form>
     </t-dialog>
 
-    <t-dialog v-model:visible="feedbackDialog.visible" header="处理用户反馈" width="680px" :confirm-btn="{ content: '保存处理记录', theme: 'primary' }" @confirm="saveFeedbackReply">
-      <t-form :data="feedbackDialog.form" layout="vertical">
-        <t-form-item label="反馈内容">
-          <t-textarea v-model="feedbackDialog.form.content" readonly autosize />
-        </t-form-item>
-        <t-form-item label="联系方式">
-          <t-input v-model="feedbackDialog.form.contact" readonly />
-        </t-form-item>
-        <t-form-item label="状态">
-          <t-select v-model="feedbackDialog.form.status">
-            <t-option value="pending" label="待处理" />
-            <t-option value="processing" label="处理中" />
-            <t-option value="resolved" label="已解决" />
-            <t-option value="ignored" label="已忽略" />
-          </t-select>
-        </t-form-item>
-        <t-form-item label="处理备注">
-          <t-textarea v-model="feedbackDialog.form.admin_reply" placeholder="记录处理过程、沟通结果或待跟进事项" :autosize="{ minRows: 4, maxRows: 8 }" />
-        </t-form-item>
-      </t-form>
-    </t-dialog>
-
     <t-dialog v-model:visible="mineAppDialog.visible" :header="mineAppDialog.form.id ? '编辑小程序入口' : '新增小程序入口'" width="620px" @confirm="saveMineApp(mineAppDialog.form)">
       <mine-app-form v-model="mineAppDialog.form" />
     </t-dialog>
@@ -689,17 +716,8 @@ const bannerDialog = reactive({ visible: false, form: {} as KeyValue });
 const feedbackQuery = reactive({ page: 1, page_size: 20, keyword: '', status: '' });
 const feedbackList = ref<KeyValue[]>([]);
 const feedbackTotal = ref(0);
-const feedbackColumns = [
-  { colKey: 'status', title: '状态', width: 96 },
-  { colKey: 'content', title: '反馈内容', minWidth: 260 },
-  { colKey: 'screenshots', title: '截图', minWidth: 150 },
-  { colKey: 'contact', title: '联系方式', minWidth: 140 },
-  { colKey: 'user_id', title: '用户ID', ellipsis: true, minWidth: 220 },
-  { colKey: 'created_at', title: '提交时间', minWidth: 170 },
-  { colKey: 'admin_reply', title: '处理备注', ellipsis: true, minWidth: 220 },
-  { colKey: 'actions', title: '操作', width: 100, fixed: 'right' },
-];
-const feedbackDialog = reactive({ visible: false, form: {} as KeyValue });
+const selectedFeedback = ref<KeyValue | null>(null);
+const replyDraft = ref('');
 
 const unlockConfig = reactive<KeyValue>({ sleep: 1, water: 3, anime_remind: 8, anime_preview: 15, anime_drive: 30 });
 const unlockFields = [
@@ -945,25 +963,51 @@ async function loadFeedback() {
   const data = await request<KeyValue>('get', '/admin/feedback', feedbackQuery);
   feedbackList.value = data?.list || [];
   feedbackTotal.value = data?.total || 0;
+  if (selectedFeedback.value) {
+    const current = feedbackList.value.find((item) => item.id === selectedFeedback.value?.id);
+    if (current) selectFeedback(current);
+    else selectFeedback(feedbackList.value[0] || null);
+  } else {
+    selectFeedback(feedbackList.value[0] || null);
+  }
   loading.feedback = false;
 }
 
-function openFeedbackDialog(row: KeyValue) {
-  feedbackDialog.form = { ...row };
-  feedbackDialog.visible = true;
+function selectFeedback(row: KeyValue | null) {
+  selectedFeedback.value = row ? { ...row } : null;
+  replyDraft.value = row?.admin_reply || '';
 }
 
-async function saveFeedbackReply() {
-  const form = feedbackDialog.form;
-  const ok = await request('put', `/admin/feedback/${form.id}`, {
-    status: form.status,
-    admin_reply: form.admin_reply || '',
+async function sendFeedbackReply() {
+  if (!selectedFeedback.value) return;
+  const ok = await request<KeyValue>('put', `/admin/feedback/${selectedFeedback.value.id}`, {
+    status: selectedFeedback.value.status || 'processing',
+    admin_reply: replyDraft.value || '',
   });
-  if (ok !== null) {
-    feedbackDialog.visible = false;
-    MessagePlugin.success('反馈处理记录已保存');
-    loadFeedback();
+  if (ok) {
+    selectedFeedback.value = ok;
+    replyDraft.value = ok.admin_reply || '';
+    MessagePlugin.success('回复已保存');
+    await loadFeedback();
   }
+}
+
+async function markFeedbackResolved() {
+  if (!selectedFeedback.value) return;
+  selectedFeedback.value.status = 'resolved';
+  await sendFeedbackReply();
+}
+
+function feedbackPreview(item: KeyValue) {
+  if (item.admin_reply) return `已回复：${item.admin_reply}`;
+  return item.content || '图片反馈';
+}
+
+function feedbackTime(value: string) {
+  if (!value) return '';
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return value;
+  return date.toLocaleString('zh-CN', { month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' });
 }
 
 function feedbackStatusLabel(value: string) {

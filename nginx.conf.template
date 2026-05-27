@@ -1,37 +1,43 @@
 server {
-  listen 80;
-  server_name _;
+    listen 80;
+    server_name localhost;
+    root /usr/share/nginx/html;
+    index index.html;
+    client_max_body_size 10m;
 
-  root /usr/share/nginx/html;
-  index index.html;
+    # 前端路由（支持 history 模式）
+    location / {
+        try_files $uri $uri/ /index.html;
+    }
 
-  client_max_body_size 10m;
+    # API 代理
+    location /api/ {
+        proxy_pass ${API_UPSTREAM};
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+    }
 
-  location /api/ {
-    proxy_pass ${API_UPSTREAM};
-    proxy_http_version 1.1;
-    proxy_set_header Host $host;
-    proxy_set_header X-Real-IP $remote_addr;
-    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
-    proxy_set_header X-Forwarded-Proto $scheme;
-  }
+    # 用户上传图片由后端提供，不能落到前端静态资源缓存规则
+    location /static/ {
+        proxy_pass http://host.docker.internal:8001;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+    }
 
-  location = /api {
-    proxy_pass ${API_UPSTREAM};
-    proxy_http_version 1.1;
-    proxy_set_header Host $host;
-    proxy_set_header X-Real-IP $remote_addr;
-    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
-    proxy_set_header X-Forwarded-Proto $scheme;
-  }
+    # 静态资源缓存
+    location ~* \.(js|css|png|jpg|jpeg|gif|ico|svg)$ {
+        expires 1y;
+        add_header Cache-Control "public, immutable";
+    }
 
-  location / {
-    try_files $uri $uri/ /index.html;
-  }
-
-  location ~* \.(js|css|png|jpg|jpeg|gif|webp|svg|ico|woff2?)$ {
-    expires 7d;
-    add_header Cache-Control "public, max-age=604800";
-    try_files $uri =404;
-  }
+    # 健康检查
+    location /health {
+        access_log off;
+        return 200 "healthy\n";
+        add_header Content-Type text/plain;
+    }
 }
