@@ -337,6 +337,33 @@ textarea {
   font-size: 13px;
 }
 
+.feedback-content {
+  max-width: 520px;
+  white-space: pre-wrap;
+  line-height: 1.7;
+  color: #374151;
+}
+
+.feedback-shots {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 42px;
+}
+
+.feedback-shots img {
+  width: 42px;
+  height: 42px;
+  object-fit: cover;
+  border: 1px solid #e5e7eb;
+  border-radius: 6px;
+  background: #fff;
+}
+
+.muted {
+  color: #94a3b8;
+}
+
 .section-editor {
   margin-bottom: 12px;
   display: grid;

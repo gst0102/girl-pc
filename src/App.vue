@@ -34,6 +34,7 @@
           <t-menu-item value="ads"><template #icon><chart-bar-icon /></template>广告配置</t-menu-item>
           <t-menu-item value="marquee"><template #icon><notification-icon /></template>跑马灯配置</t-menu-item>
           <t-menu-item value="banners"><template #icon><image-icon /></template>Banner 管理</t-menu-item>
+          <t-menu-item value="feedback"><template #icon><notification-icon /></template>用户反馈</t-menu-item>
           <t-menu-item value="system"><template #icon><setting-icon /></template>系统配置</t-menu-item>
           <t-menu-item value="sources"><template #icon><link-icon /></template>脚本与监听</t-menu-item>
           <t-menu-item value="mine"><template #icon><app-icon /></template>Mine 配置</t-menu-item>
@@ -236,6 +237,50 @@
                 </template>
               </t-table>
             </crud-panel>
+          </section>
+
+
+          <section v-show="activeMenu === 'feedback'" class="page-stack">
+            <div class="panel">
+              <div class="panel-head">
+                <div>
+                  <h3>用户反馈</h3>
+                  <p>查看用户提交的问题、截图、联系方式和处理备注。</p>
+                </div>
+                <div class="inline-tools">
+                  <t-input v-model="feedbackQuery.keyword" placeholder="内容 / 用户ID / 联系方式" clearable @enter="loadFeedback" />
+                  <t-select v-model="feedbackQuery.status" clearable placeholder="处理状态" class="short-select" @change="loadFeedback">
+                    <t-option value="pending" label="待处理" />
+                    <t-option value="processing" label="处理中" />
+                    <t-option value="resolved" label="已解决" />
+                    <t-option value="ignored" label="已忽略" />
+                  </t-select>
+                  <t-button theme="primary" @click="loadFeedback">搜索</t-button>
+                </div>
+              </div>
+              <t-table row-key="id" :data="feedbackList" :columns="feedbackColumns" :loading="loading.feedback" hover>
+                <template #status="{ row }">
+                  <t-tag :theme="feedbackStatusTheme(row.status)" variant="light">{{ feedbackStatusLabel(row.status) }}</t-tag>
+                </template>
+                <template #content="{ row }">
+                  <div class="feedback-content">{{ row.content }}</div>
+                </template>
+                <template #screenshots="{ row }">
+                  <div class="feedback-shots">
+                    <a v-for="url in row.screenshots || []" :key="url" :href="assetUrl(url)" target="_blank" rel="noreferrer">
+                      <img :src="assetUrl(url)" alt="反馈截图" />
+                    </a>
+                    <span v-if="!(row.screenshots || []).length" class="muted">无</span>
+                  </div>
+                </template>
+                <template #actions="{ row }">
+                  <t-space>
+                    <t-button size="small" variant="outline" @click="openFeedbackDialog(row)">处理</t-button>
+                  </t-space>
+                </template>
+              </t-table>
+              <t-pagination v-model="feedbackQuery.page" v-model:page-size="feedbackQuery.page_size" :total="feedbackTotal" @change="loadFeedback" />
+            </div>
           </section>
 
           <section v-show="activeMenu === 'system'" class="page-stack two-col">
@@ -462,6 +507,28 @@
       </t-form>
     </t-dialog>
 
+    <t-dialog v-model:visible="feedbackDialog.visible" header="处理用户反馈" width="680px" :confirm-btn="{ content: '保存处理记录', theme: 'primary' }" @confirm="saveFeedbackReply">
+      <t-form :data="feedbackDialog.form" layout="vertical">
+        <t-form-item label="反馈内容">
+          <t-textarea v-model="feedbackDialog.form.content" readonly autosize />
+        </t-form-item>
+        <t-form-item label="联系方式">
+          <t-input v-model="feedbackDialog.form.contact" readonly />
+        </t-form-item>
+        <t-form-item label="状态">
+          <t-select v-model="feedbackDialog.form.status">
+            <t-option value="pending" label="待处理" />
+            <t-option value="processing" label="处理中" />
+            <t-option value="resolved" label="已解决" />
+            <t-option value="ignored" label="已忽略" />
+          </t-select>
+        </t-form-item>
+        <t-form-item label="处理备注">
+          <t-textarea v-model="feedbackDialog.form.admin_reply" placeholder="记录处理过程、沟通结果或待跟进事项" :autosize="{ minRows: 4, maxRows: 8 }" />
+        </t-form-item>
+      </t-form>
+    </t-dialog>
+
     <t-dialog v-model:visible="mineAppDialog.visible" :header="mineAppDialog.form.id ? '编辑小程序入口' : '新增小程序入口'" width="620px" @confirm="saveMineApp(mineAppDialog.form)">
       <mine-app-form v-model="mineAppDialog.form" />
     </t-dialog>
@@ -506,6 +573,7 @@ const menuInfo: Record<string, { title: string; desc: string }> = {
   ads: { title: '广告配置', desc: '远程切换广告位 ID、开关广告位、A/B 测试与收益统计。' },
   marquee: { title: '跑马灯配置', desc: '管理首页邀请跑马灯文案和频率。' },
   banners: { title: 'Banner 管理', desc: '首页 Banner 的增删改查和上下线。' },
+  feedback: { title: '用户反馈', desc: '查看反馈截图、联系方式和处理沟通记录。' },
   system: { title: '系统配置', desc: '解锁阈值和公众号预留区域配置。' },
   sources: { title: '脚本与监听', desc: '管理抓取 URL、数据类型和每个源的 cron 监听规则。' },
   mine: { title: 'Mine 配置', desc: '配置关注公众号和优秀小程序展示。' },
@@ -514,7 +582,7 @@ const currentTitle = computed(() => menuInfo[activeMenu.value].title);
 const currentDesc = computed(() => menuInfo[activeMenu.value].desc);
 
 const loginForm = reactive({ username: 'admin', password: 'admin123' });
-const loading = reactive({ users: false, adStats: false, banners: false, sources: false, mine: false });
+const loading = reactive({ users: false, adStats: false, banners: false, feedback: false, sources: false, mine: false });
 
 const overview = reactive({
   total_users: 0,
@@ -617,6 +685,21 @@ const bannerColumns = [
   { colKey: 'actions', title: '操作', width: 150, fixed: 'right' },
 ];
 const bannerDialog = reactive({ visible: false, form: {} as KeyValue });
+
+const feedbackQuery = reactive({ page: 1, page_size: 20, keyword: '', status: '' });
+const feedbackList = ref<KeyValue[]>([]);
+const feedbackTotal = ref(0);
+const feedbackColumns = [
+  { colKey: 'status', title: '状态', width: 96 },
+  { colKey: 'content', title: '反馈内容', minWidth: 260 },
+  { colKey: 'screenshots', title: '截图', minWidth: 150 },
+  { colKey: 'contact', title: '联系方式', minWidth: 140 },
+  { colKey: 'user_id', title: '用户ID', ellipsis: true, minWidth: 220 },
+  { colKey: 'created_at', title: '提交时间', minWidth: 170 },
+  { colKey: 'admin_reply', title: '处理备注', ellipsis: true, minWidth: 220 },
+  { colKey: 'actions', title: '操作', width: 100, fixed: 'right' },
+];
+const feedbackDialog = reactive({ visible: false, form: {} as KeyValue });
 
 const unlockConfig = reactive<KeyValue>({ sleep: 1, water: 3, anime_remind: 8, anime_preview: 15, anime_drive: 30 });
 const unlockFields = [
@@ -856,6 +939,51 @@ async function toggleBanner(row: KeyValue, active: boolean) {
   row.status = active ? 'active' : 'inactive';
 }
 
+
+async function loadFeedback() {
+  loading.feedback = true;
+  const data = await request<KeyValue>('get', '/admin/feedback', feedbackQuery);
+  feedbackList.value = data?.list || [];
+  feedbackTotal.value = data?.total || 0;
+  loading.feedback = false;
+}
+
+function openFeedbackDialog(row: KeyValue) {
+  feedbackDialog.form = { ...row };
+  feedbackDialog.visible = true;
+}
+
+async function saveFeedbackReply() {
+  const form = feedbackDialog.form;
+  const ok = await request('put', `/admin/feedback/${form.id}`, {
+    status: form.status,
+    admin_reply: form.admin_reply || '',
+  });
+  if (ok !== null) {
+    feedbackDialog.visible = false;
+    MessagePlugin.success('反馈处理记录已保存');
+    loadFeedback();
+  }
+}
+
+function feedbackStatusLabel(value: string) {
+  return ({ pending: '待处理', processing: '处理中', resolved: '已解决', ignored: '已忽略' } as Record<string, string>)[value] || value || '待处理';
+}
+
+function feedbackStatusTheme(value: string) {
+  if (value === 'resolved') return 'success';
+  if (value === 'processing') return 'primary';
+  if (value === 'ignored') return 'default';
+  return 'warning';
+}
+
+function assetUrl(url: string) {
+  if (!url) return '';
+  if (/^https?:\/\//.test(url)) return url;
+  const base = apiBase.value.replace(/\/api\/?$/, '');
+  return `${base}${url.startsWith('/') ? url : `/${url}`}`;
+}
+
 async function loadSystem() {
   const unlock = await request<KeyValue>('get', '/admin/config/unlock');
   if (unlock) Object.assign(unlockConfig, unlock);
@@ -1010,6 +1138,7 @@ function reloadActive() {
     ads: loadAds,
     marquee: loadMarquee,
     banners: loadBanners,
+    feedback: loadFeedback,
     system: loadSystem,
     sources: loadSources,
     mine: loadMine,
