@@ -618,7 +618,7 @@ const bannerColumns = [
 ];
 const bannerDialog = reactive({ visible: false, form: {} as KeyValue });
 
-const unlockConfig = reactive<KeyValue>({ sleep: 1, water: 3, anime_remind: 8, anime_preview: 15, anime_drive: 3 });
+const unlockConfig = reactive<KeyValue>({ sleep: 1, water: 3, anime_remind: 8, anime_preview: 15, anime_drive: 30 });
 const unlockFields = [
   { key: 'sleep', label: '睡眠记录' },
   { key: 'water', label: '喝水记录' },
